@@ -216,6 +216,61 @@
       color: var(--folder);
     }
 
+    .file-type-icon {
+      width: 58px;
+      height: 40px;
+      margin: 4px auto 10px;
+      border: 2px solid currentColor;
+      border-radius: 5px 5px 8px 5px;
+      background: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .file-type-pdf {
+      color: #b42318;
+      background: #fff2f0;
+    }
+
+    .file-type-image {
+      color: #7a4e9b;
+      background: #f7f0fc;
+    }
+
+    .file-type-office {
+      color: #2463a5;
+      background: #edf5ff;
+    }
+
+    .file-type-audio,
+    .file-type-video {
+      color: #7550a1;
+      background: #f5f0ff;
+    }
+
+    .file-type-code {
+      color: #526170;
+      background: #f0f3f6;
+    }
+
+    .file-type-archive {
+      color: #9a6b12;
+      background: #fff8e6;
+    }
+
+    .file-type-other {
+      color: #526170;
+      background: #f3f5f7;
+    }
+
+    .grid.list .item-icon.file-type-icon {
+      width: 42px;
+      height: 26px;
+      margin: 0 auto;
+      font-size: 8px;
+    }
+
     .item-name {
       display: block;
       overflow: hidden;
@@ -490,7 +545,51 @@
     }
 
     function iconFor(item) {
-      return item.type === "folder" ? "▰" : "▧";
+      if (item.type === "folder") return "📁";
+      return getFileTypeLabel(getFileExtension(item.name));
+    }
+
+    function getFileTypeLabel(extension) {
+      const labels = {
+        jpeg: "JPG",
+        jpg: "JPG",
+        doc: "DOC",
+        docx: "DOCX",
+        xls: "XLS",
+        xlsx: "XLSX",
+        ppt: "PPT",
+        pptx: "PPTX",
+        txt: "TXT",
+        pdf: "PDF",
+        png: "PNG",
+        gif: "GIF",
+        webp: "WEBP",
+        svg: "SVG",
+        mp3: "MP3",
+        wav: "WAV",
+        mp4: "MP4",
+        webm: "WEBM",
+        csv: "CSV",
+        json: "JSON",
+        html: "HTML",
+        css: "CSS",
+        js: "JS",
+        zip: "ZIP"
+      };
+      return labels[extension] || (extension ? extension.slice(0, 5).toUpperCase() : "FILE");
+    }
+
+    function getFileTypeGroup(extension) {
+      if (extension === "pdf") return "pdf";
+      if (["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"].includes(extension)) return "image";
+      if (["doc", "docx", "xls", "xlsx", "ppt", "pptx"].includes(extension)) return "office";
+      if (["mp3", "wav", "ogg", "m4a", "aac"].includes(extension)) return "audio";
+      if (["mp4", "webm", "ogv", "mov"].includes(extension)) return "video";
+      if (["txt", "md", "csv", "json", "xml", "html", "htm", "css", "js", "ts", "py", "log"].includes(extension)) {
+        return "code";
+      }
+      if (["zip", "rar", "7z", "gz"].includes(extension)) return "archive";
+      return "other";
     }
 
     function getCurrentLocation() {
@@ -567,6 +666,15 @@
         const icon = document.createElement("span");
         icon.className = "item-icon";
         icon.textContent = iconFor(item);
+        if (item.type === "folder") {
+          icon.classList.add("folder-icon");
+          icon.setAttribute("aria-label", "フォルダー");
+        } else {
+          const extension = getFileExtension(item.name);
+          icon.classList.add("file-type-icon", `file-type-${getFileTypeGroup(extension)}`);
+          icon.setAttribute("aria-label", `${extension || "不明"}ファイル`);
+          icon.title = `${extension || "拡張子なし"}ファイル`;
+        }
 
         const name = document.createElement("span");
         name.className = "item-name";
