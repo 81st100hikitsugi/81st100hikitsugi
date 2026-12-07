@@ -321,6 +321,18 @@
       background: rgba(15, 25, 35, 0.48);
     }
 
+    #previewDialog[open] {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      width: min(1100px, 96vw);
+      height: 94vh;
+      height: 94dvh;
+      max-width: 96vw;
+      max-height: 94vh;
+      max-height: 94dvh;
+      margin: auto;
+    }
+
     .dialog-header {
       display: flex;
       align-items: center;
@@ -350,23 +362,49 @@
     }
 
     .preview-body {
-      max-height: calc(90vh - 60px);
+      min-height: 0;
       overflow: auto;
       padding: 16px;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
     }
 
     .preview-body img,
-    .preview-body video,
-    .preview-body iframe {
+    .preview-body video {
       display: block;
-      width: 100%;
-      max-height: 72vh;
-      border: 0;
+      max-width: 100%;
+      max-height: calc(94vh - 100px);
+      max-height: calc(94dvh - 100px);
+      margin: 0 auto;
       object-fit: contain;
     }
 
-    .preview-body iframe {
-      height: 72vh;
+    .pdf-document {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .pdf-page {
+      max-width: 100%;
+      overflow: hidden;
+      background: #fff;
+      box-shadow: 0 1px 5px rgba(20, 35, 50, 0.2);
+    }
+
+    .pdf-page canvas {
+      max-width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .pdf-page-number {
+      padding: 5px 8px;
+      color: var(--muted);
+      background: #fff;
+      font-size: 12px;
+      text-align: center;
     }
 
     .preview-body pre {
@@ -453,6 +491,24 @@
 
       .search {
         width: 45vw;
+      }
+
+      #previewDialog[open] {
+        width: 96vw;
+        height: 94vh;
+        height: 94dvh;
+        max-width: 96vw;
+        max-height: 94vh;
+        max-height: 94dvh;
+        border-radius: 8px;
+      }
+
+      #previewDialog .dialog-header {
+        padding: 8px 12px;
+      }
+
+      #previewDialog .preview-body {
+        padding: 8px;
       }
     }
   </style>
@@ -787,6 +843,15 @@
       previewBody.replaceChildren(paragraph);
     }
 
+    function notifyParentPreviewState(isOpen) {
+      if (window.parent !== window) {
+        window.parent.postMessage(
+          { type: "explorer-preview-state", open: isOpen },
+          window.location.origin
+        );
+      }
+    }
+
     function loadZipLibrary() {
       if (window.JSZip) return Promise.resolve(window.JSZip);
 
@@ -807,6 +872,77 @@
       }
 
       return window.jsZipLoadPromise;
+    }
+
+    function loadPdfLibrary() {
+      if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+
+      if (!window.pdfJsLoadPromise) {
+        window.pdfJsLoadPromise = new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+          script.onload = () => {
+            if (!window.pdfjsLib) {
+              reject(new Error("PDFプレビュー機能を読み込めませんでした。"));
+              return;
+            }
+
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+              "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+            resolve(window.pdfjsLib);
+          };
+          script.onerror = () => reject(new Error("PDFプレビュー機能を読み込めませんでした。"));
+          document.head.appendChild(script);
+        });
+      }
+
+      return window.pdfJsLoadPromise;
+    }
+
+    async function renderPdfPreview(bytes) {
+      showPreviewMessage("PDFを読み込んでいます...");
+      const pdfjsLib = await loadPdfLibrary();
+      const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+      const documentView = document.createElement("div");
+      documentView.className = "pdf-document";
+      previewBody.replaceChildren(documentView);
+
+      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+        if (!previewDialog.open) return;
+
+        const page = await pdf.getPage(pageNumber);
+        const baseViewport = page.getViewport({ scale: 1 });
+        const bodyStyles = getComputedStyle(previewBody);
+        const horizontalPadding =
+          parseFloat(bodyStyles.paddingLeft) + parseFloat(bodyStyles.paddingRight);
+        const availableWidth = Math.max(200, previewBody.clientWidth - horizontalPadding - 8);
+        const scale = Math.min(availableWidth / baseViewport.width, 1.5);
+        const viewport = page.getViewport({ scale });
+        const outputScale = Math.min(window.devicePixelRatio || 1, 1.5);
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d");
+        canvas.width = Math.floor(viewport.width * outputScale);
+        canvas.height = Math.floor(viewport.height * outputScale);
+        canvas.style.width = `${viewport.width}px`;
+        canvas.style.height = `${viewport.height}px`;
+
+        const pageContainer = document.createElement("section");
+        pageContainer.className = "pdf-page";
+        pageContainer.style.width = `${viewport.width}px`;
+        const pageLabel = document.createElement("div");
+        pageLabel.className = "pdf-page-number";
+        pageLabel.textContent = `${pageNumber} / ${pdf.numPages}`;
+        pageContainer.append(canvas, pageLabel);
+        documentView.appendChild(pageContainer);
+
+        await page.render({
+          canvasContext: context,
+          viewport,
+          transform: outputScale === 1
+            ? null
+            : [outputScale, 0, 0, outputScale, 0, 0]
+        }).promise;
+      }
     }
 
     async function readOfficeXml(zip, path) {
@@ -1023,6 +1159,7 @@
       previewTitle.textContent = item.name;
       showPreviewMessage("ファイルを読み込んでいます...");
       previewDialog.showModal();
+      notifyParentPreviewState(true);
 
       try {
         const base64 = await getFileBase64(item);
@@ -1030,6 +1167,10 @@
         const kind = getPreviewKind(item);
         if (kind === "unsupported") {
           showPreviewMessage("このファイル形式のプレビューには対応していません。");
+          return;
+        }
+        if (kind === "pdf") {
+          await renderPdfPreview(bytes);
           return;
         }
         if (kind === "office") {
@@ -1054,10 +1195,6 @@
           preview = document.createElement("img");
           preview.alt = item.name;
           preview.src = activePreviewUrl;
-        } else if (kind === "pdf") {
-          preview = document.createElement("iframe");
-          preview.title = item.name;
-          preview.src = activePreviewUrl;
         } else if (kind === "audio") {
           preview = document.createElement("audio");
           preview.controls = true;
@@ -1075,6 +1212,7 @@
     }
 
     previewDialog.addEventListener("close", () => {
+      notifyParentPreviewState(false);
       if (activePreviewUrl) {
         URL.revokeObjectURL(activePreviewUrl);
         activePreviewUrl = null;
