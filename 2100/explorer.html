@@ -290,7 +290,10 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="firebase-config.js"></script>
+  <script
+    src="firebase-config.js"
+    onerror="window.explorerFirebaseConfigLoadError = true"
+  ></script>
   <script>
     const MAX_FILE_SIZE = 700 * 1024;
     const itemsCollectionName = "explorerItems";
@@ -624,9 +627,15 @@
 
     async function initializeExplorer() {
       const config = window.explorerFirebaseConfig;
-      if (!config || !config.apiKey || config.apiKey === "YOUR_API_KEY") {
+      if (window.explorerFirebaseConfigLoadError || !config) {
+        renderLoading("Firebase設定ファイルを読み込めませんでした。");
+        setStatus("2100/firebase-config.js が公開先にあるか確認してください。", true);
+        return;
+      }
+
+      if (!config.apiKey || config.apiKey === "YOUR_API_KEY") {
         renderLoading("Firebaseの設定が必要です。");
-        setStatus("firebase-config.js に専用プロジェクトの設定を入力してください。", true);
+        setStatus("公開先のfirebase-config.jsに設定が反映されているか確認してください。", true);
         return;
       }
 
