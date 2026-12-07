@@ -20,8 +20,6 @@ service cloud.firestore {
             request.resource.data.size is int
             && request.resource.data.size <= 716800
             && request.resource.data.contentType is string
-            && request.resource.data.contentBase64 is string
-            && request.resource.data.contentBase64.size() <= 1000000
           )
         );
     }
@@ -34,6 +32,15 @@ service cloud.firestore {
 
     match /explorerMeta/{documentId} {
       allow read, write: if signedIn();
+    }
+
+    match /explorerFileContents/{itemId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['contentBase64'])
+        && request.resource.data.contentBase64 is string
+        && request.resource.data.contentBase64.size() <= 1000000;
+      allow delete: if signedIn();
     }
   }
 }

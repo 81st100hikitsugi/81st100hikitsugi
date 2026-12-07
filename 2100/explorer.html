@@ -89,6 +89,11 @@
       padding: 0 11px;
     }
 
+    .tool-button:disabled {
+      color: #9aa4af;
+      cursor: not-allowed;
+    }
+
     .view-button {
       width: 32px;
       font-size: 17px;
@@ -245,6 +250,143 @@
       display: none;
     }
 
+    dialog {
+      width: min(900px, 94vw);
+      max-height: 90vh;
+      padding: 0;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      color: var(--text);
+      background: #fff;
+      box-shadow: 0 16px 48px rgba(20, 35, 50, 0.25);
+    }
+
+    dialog::backdrop {
+      background: rgba(15, 25, 35, 0.48);
+    }
+
+    .dialog-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .dialog-header strong {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .dialog-close {
+      width: 34px;
+      height: 34px;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .dialog-close:hover {
+      background: #eef4fa;
+    }
+
+    .preview-body {
+      max-height: calc(90vh - 60px);
+      overflow: auto;
+      padding: 16px;
+    }
+
+    .preview-body img,
+    .preview-body video,
+    .preview-body iframe {
+      display: block;
+      width: 100%;
+      max-height: 72vh;
+      border: 0;
+      object-fit: contain;
+    }
+
+    .preview-body iframe {
+      height: 72vh;
+    }
+
+    .preview-body pre {
+      margin: 0;
+      overflow: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font: 13px/1.6 Consolas, monospace;
+    }
+
+    .office-sheet {
+      margin: 12px 0 24px;
+      overflow: auto;
+    }
+
+    .office-sheet table {
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    .office-sheet td {
+      min-width: 80px;
+      max-width: 280px;
+      padding: 6px 8px;
+      overflow-wrap: anywhere;
+      border: 1px solid var(--line);
+    }
+
+    .office-note,
+    .preview-message {
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    .move-form {
+      padding: 16px;
+    }
+
+    .move-form label {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 14px;
+    }
+
+    .move-form select {
+      width: 100%;
+      min-height: 40px;
+      padding: 6px 8px;
+      border: 1px solid #cbd4df;
+      border-radius: 5px;
+      background: #fff;
+    }
+
+    .dialog-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .dialog-actions button {
+      min-height: 36px;
+      padding: 0 12px;
+      border: 1px solid #cbd4df;
+      border-radius: 5px;
+      background: #fff;
+      cursor: pointer;
+    }
+
+    .dialog-actions button.primary {
+      border-color: var(--accent);
+      color: #fff;
+      background: var(--accent);
+    }
+
     @media (max-width: 700px) {
       .explorer {
         grid-template-rows: 58px 44px 1fr;
@@ -270,6 +412,8 @@
     <nav class="toolbar" aria-label="操作">
       <button id="newFolderButton" class="tool-button" type="button">新しいフォルダー</button>
       <button id="uploadButton" class="tool-button" type="button">アップロード</button>
+      <button id="renameButton" class="tool-button" type="button">名前変更</button>
+      <button id="moveButton" class="tool-button" type="button">移動</button>
       <button id="deleteButton" class="tool-button" type="button">削除</button>
       <span id="syncStatus" class="sync-status" role="status" aria-live="polite">接続中...</span>
       <div class="toolbar-spacer"></div>
@@ -287,6 +431,29 @@
 
   <input id="fileInput" type="file" multiple>
 
+  <dialog id="previewDialog" aria-labelledby="previewTitle">
+    <div class="dialog-header">
+      <strong id="previewTitle"></strong>
+      <button id="closePreviewButton" class="dialog-close" type="button" aria-label="閉じる">×</button>
+    </div>
+    <div id="previewBody" class="preview-body"></div>
+  </dialog>
+
+  <dialog id="moveDialog" aria-labelledby="moveDialogTitle">
+    <div class="dialog-header">
+      <strong id="moveDialogTitle">選択した項目を移動</strong>
+      <button id="closeMoveButton" class="dialog-close" type="button" aria-label="閉じる">×</button>
+    </div>
+    <div class="move-form">
+      <label for="moveDestination">移動先フォルダー</label>
+      <select id="moveDestination"></select>
+      <div class="dialog-actions">
+        <button id="cancelMoveButton" type="button">キャンセル</button>
+        <button id="confirmMoveButton" class="primary" type="button">移動</button>
+      </div>
+    </div>
+  </dialog>
+
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
@@ -297,6 +464,7 @@
   <script>
     const MAX_FILE_SIZE = 700 * 1024;
     const itemsCollectionName = "explorerItems";
+    const fileContentsCollectionName = "explorerFileContents";
     let currentPath = [];
     let viewMode = "grid";
     let currentItems = [];
@@ -309,6 +477,12 @@
     const searchInput = document.getElementById("searchInput");
     const fileInput = document.getElementById("fileInput");
     const syncStatus = document.getElementById("syncStatus");
+    const previewDialog = document.getElementById("previewDialog");
+    const previewTitle = document.getElementById("previewTitle");
+    const previewBody = document.getElementById("previewBody");
+    const moveDialog = document.getElementById("moveDialog");
+    const moveDestination = document.getElementById("moveDestination");
+    let activePreviewUrl = null;
 
     function setStatus(message, isError) {
       syncStatus.textContent = message;
@@ -423,31 +597,13 @@
           }
         });
 
-        element.addEventListener("dblclick", async () => {
+        element.addEventListener("dblclick", () => {
           if (item.type === "folder") {
             currentPath.push({ id: item.id, name: item.name });
             searchInput.value = "";
             watchCurrentFolder();
-          } else if (item.contentBase64) {
-            try {
-              const binary = atob(item.contentBase64);
-              const bytes = new Uint8Array(binary.length);
-              for (let index = 0; index < binary.length; index += 1) {
-                bytes[index] = binary.charCodeAt(index);
-              }
-
-              const blob = new Blob([bytes], {
-                type: item.contentType || "application/octet-stream"
-              });
-              const url = URL.createObjectURL(blob);
-              const downloadLink = document.createElement("a");
-              downloadLink.href = url;
-              downloadLink.download = item.name;
-              downloadLink.click();
-              window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-            } catch (error) {
-              showError("ファイルを取り出せませんでした。", error);
-            }
+          } else {
+            openPreview(item);
           }
         });
 
@@ -465,6 +621,362 @@
       if (size < 1024 * 1024) return `${Math.ceil(size / 1024)} KB`;
       return `${(size / (1024 * 1024)).toFixed(1)} MB`;
     }
+
+    function getFileExtension(name) {
+      const lastDot = name.lastIndexOf(".");
+      return lastDot < 0 ? "" : name.slice(lastDot + 1).toLowerCase();
+    }
+
+    function getPreviewKind(item) {
+      const extension = getFileExtension(item.name);
+      const type = (item.contentType || "").toLowerCase();
+
+      if (type.startsWith("image/") || ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"].includes(extension)) {
+        return "image";
+      }
+      if (type === "application/pdf" || extension === "pdf") return "pdf";
+      if (type.startsWith("audio/") || ["mp3", "wav", "ogg", "m4a", "aac"].includes(extension)) {
+        return "audio";
+      }
+      if (type.startsWith("video/") || ["mp4", "webm", "ogv", "mov"].includes(extension)) {
+        return "video";
+      }
+      if (["docx", "xlsx", "pptx"].includes(extension)) return "office";
+      if (
+        type.startsWith("text/") ||
+        ["txt", "md", "csv", "json", "xml", "html", "htm", "css", "js", "ts", "py", "log"].includes(extension)
+      ) {
+        return "text";
+      }
+      return "unsupported";
+    }
+
+    async function getFileBase64(item) {
+      if (item.contentBase64) return item.contentBase64;
+
+      const fileContent = await db.collection(fileContentsCollectionName)
+        .doc(item.id)
+        .get();
+      if (!fileContent.exists || !fileContent.data().contentBase64) {
+        throw new Error("ファイルの内容が見つかりません。");
+      }
+      return fileContent.data().contentBase64;
+    }
+
+    function base64ToBytes(base64) {
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) {
+        bytes[index] = binary.charCodeAt(index);
+      }
+      return bytes;
+    }
+
+    function showPreviewMessage(message) {
+      const paragraph = document.createElement("p");
+      paragraph.className = "preview-message";
+      paragraph.textContent = message;
+      previewBody.replaceChildren(paragraph);
+    }
+
+    function loadZipLibrary() {
+      if (window.JSZip) return Promise.resolve(window.JSZip);
+
+      if (!window.jsZipLoadPromise) {
+        window.jsZipLoadPromise = new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
+          script.onload = () => {
+            if (window.JSZip) {
+              resolve(window.JSZip);
+            } else {
+              reject(new Error("Officeファイルのプレビュー機能を読み込めませんでした。"));
+            }
+          };
+          script.onerror = () => reject(new Error("Officeファイルのプレビュー機能を読み込めませんでした。"));
+          document.head.appendChild(script);
+        });
+      }
+
+      return window.jsZipLoadPromise;
+    }
+
+    async function readOfficeXml(zip, path) {
+      const file = zip.file(path);
+      if (!file) throw new Error(`Officeファイル内のデータが見つかりません: ${path}`);
+
+      const xml = await file.async("string");
+      const documentXml = new DOMParser().parseFromString(xml, "application/xml");
+      if (documentXml.querySelector("parsererror")) {
+        throw new Error("OfficeファイルのXMLを読み込めませんでした。");
+      }
+      return documentXml;
+    }
+
+    function renderWordPreview(zip) {
+      return readOfficeXml(zip, "word/document.xml").then(documentXml => {
+        const paragraphs = Array.from(documentXml.getElementsByTagNameNS("*", "p"));
+        const fragment = document.createDocumentFragment();
+
+        paragraphs.forEach(sourceParagraph => {
+          const paragraph = document.createElement("p");
+          paragraph.textContent = Array.from(
+            sourceParagraph.getElementsByTagNameNS("*", "t")
+          ).map(node => node.textContent).join("");
+          fragment.appendChild(paragraph);
+        });
+
+        if (paragraphs.length === 0) {
+          showPreviewMessage("この文書に表示できるテキストはありません。");
+        } else {
+          previewBody.replaceChildren(fragment);
+        }
+        const note = document.createElement("p");
+        note.className = "office-note";
+        note.textContent = "Wordの文章を表示しています。レイアウトや画像は再現されません。";
+        previewBody.appendChild(note);
+      });
+    }
+
+    function normalizeZipPath(path) {
+      const parts = [];
+      path.replace(/\\/g, "/").split("/").forEach(part => {
+        if (!part || part === ".") return;
+        if (part === "..") {
+          parts.pop();
+        } else {
+          parts.push(part);
+        }
+      });
+      return parts.join("/");
+    }
+
+    function columnIndexFromCellReference(reference) {
+      const letters = reference.match(/^[A-Z]+/i);
+      if (!letters) return 0;
+      return letters[0].toUpperCase().split("").reduce(
+        (value, letter) => value * 26 + letter.charCodeAt(0) - 64,
+        0
+      ) - 1;
+    }
+
+    async function renderSpreadsheetPreview(zip) {
+      const workbook = await readOfficeXml(zip, "xl/workbook.xml");
+      const relationships = await readOfficeXml(zip, "xl/_rels/workbook.xml.rels");
+      const relationshipTargets = new Map(
+        Array.from(relationships.getElementsByTagNameNS("*", "Relationship"))
+          .map(relationship => [
+            relationship.getAttribute("Id"),
+            relationship.getAttribute("Target")
+          ])
+      );
+
+      const sharedStringsFile = zip.file("xl/sharedStrings.xml");
+      const sharedStrings = sharedStringsFile
+        ? Array.from(
+            (await readOfficeXml(zip, "xl/sharedStrings.xml"))
+              .getElementsByTagNameNS("*", "si")
+          ).map(entry =>
+            Array.from(entry.getElementsByTagNameNS("*", "t"))
+              .map(node => node.textContent).join("")
+          )
+        : [];
+
+      const sheets = Array.from(workbook.getElementsByTagNameNS("*", "sheet"));
+      if (sheets.length === 0) {
+        showPreviewMessage("このExcelファイルにシートがありません。");
+        return;
+      }
+
+      const renderedSheets = [];
+      for (const sheet of sheets) {
+        const relationshipId =
+          sheet.getAttributeNS(
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+            "id"
+          ) || sheet.getAttribute("r:id");
+        const target = relationshipTargets.get(relationshipId);
+        if (!target) continue;
+
+        const sheetPath = normalizeZipPath(
+          target.startsWith("/") ? target.slice(1) : `xl/${target}`
+        );
+        const sheetXml = await readOfficeXml(zip, sheetPath);
+        const rows = Array.from(sheetXml.getElementsByTagNameNS("*", "row")).slice(0, 200);
+        const section = document.createElement("section");
+        section.className = "office-sheet";
+        const heading = document.createElement("h3");
+        heading.textContent = sheet.getAttribute("name") || "シート";
+        section.appendChild(heading);
+
+        const table = document.createElement("table");
+        rows.forEach(row => {
+          const cells = Array.from(row.getElementsByTagNameNS("*", "c"))
+            .map(cell => ({
+              element: cell,
+              column: columnIndexFromCellReference(cell.getAttribute("r"))
+            }))
+            .filter(cell => cell.column < 30);
+          const maxColumn = cells.reduce((max, cell) => Math.max(max, cell.column), -1);
+          const values = new Map(cells.map(({ element, column }) => {
+            const type = element.getAttribute("t");
+            const valueNode = element.getElementsByTagNameNS("*", "v")[0];
+            let value = valueNode ? valueNode.textContent : "";
+
+            if (type === "s" && value !== "") {
+              value = sharedStrings[Number(value)] || "";
+            } else if (type === "inlineStr") {
+              value = Array.from(element.getElementsByTagNameNS("*", "t"))
+                .map(node => node.textContent).join("");
+            } else if (type === "b") {
+              value = value === "1" ? "TRUE" : "FALSE";
+            }
+            return [column, value];
+          }));
+
+          const tableRow = document.createElement("tr");
+          for (let column = 0; column <= maxColumn; column += 1) {
+            const cell = document.createElement("td");
+            cell.textContent = values.get(column) || "";
+            tableRow.appendChild(cell);
+          }
+          table.appendChild(tableRow);
+        });
+
+        section.appendChild(table);
+        renderedSheets.push(section);
+      }
+
+      if (renderedSheets.length === 0) {
+        showPreviewMessage("Excelのシートを読み込めませんでした。");
+        return;
+      }
+
+      const note = document.createElement("p");
+      note.className = "office-note";
+      note.textContent = "各シートの先頭200行・30列までの値を表示しています。書式や数式の再計算は行いません。";
+      previewBody.replaceChildren(...renderedSheets, note);
+    }
+
+    async function renderPresentationPreview(zip) {
+      const slidePaths = Object.keys(zip.files)
+        .map(path => {
+          const match = path.match(/^ppt\/slides\/slide(\d+)\.xml$/);
+          return match ? { path, number: Number(match[1]) } : null;
+        })
+        .filter(Boolean)
+        .sort((left, right) => left.number - right.number);
+
+      if (slidePaths.length === 0) {
+        showPreviewMessage("PowerPointのスライドが見つかりません。");
+        return;
+      }
+
+      const slides = [];
+      for (const slide of slidePaths) {
+        const slideXml = await readOfficeXml(zip, slide.path);
+        const section = document.createElement("section");
+        section.className = "office-sheet";
+        const heading = document.createElement("h3");
+        heading.textContent = `スライド ${slide.number}`;
+        section.appendChild(heading);
+
+        Array.from(slideXml.getElementsByTagNameNS("*", "p")).forEach(sourceParagraph => {
+          const paragraph = document.createElement("p");
+          paragraph.textContent = Array.from(
+            sourceParagraph.getElementsByTagNameNS("*", "t")
+          ).map(node => node.textContent).join("");
+          section.appendChild(paragraph);
+        });
+        slides.push(section);
+      }
+
+      const note = document.createElement("p");
+      note.className = "office-note";
+      note.textContent = "PowerPointの文字情報を表示しています。デザインや画像は再現されません。";
+      previewBody.replaceChildren(...slides, note);
+    }
+
+    async function renderOfficePreview(bytes, extension) {
+      showPreviewMessage("Officeファイルを読み込んでいます...");
+      const JSZip = await loadZipLibrary();
+      const zip = await JSZip.loadAsync(bytes);
+
+      if (extension === "docx") {
+        await renderWordPreview(zip);
+      } else if (extension === "xlsx") {
+        await renderSpreadsheetPreview(zip);
+      } else if (extension === "pptx") {
+        await renderPresentationPreview(zip);
+      }
+    }
+
+    async function openPreview(item) {
+      previewTitle.textContent = item.name;
+      showPreviewMessage("ファイルを読み込んでいます...");
+      previewDialog.showModal();
+
+      try {
+        const base64 = await getFileBase64(item);
+        const bytes = base64ToBytes(base64);
+        const kind = getPreviewKind(item);
+        if (kind === "unsupported") {
+          showPreviewMessage("このファイル形式のプレビューには対応していません。");
+          return;
+        }
+        if (kind === "office") {
+          await renderOfficePreview(bytes, getFileExtension(item.name));
+          return;
+        }
+
+        const blob = new Blob([bytes], {
+          type: item.contentType || "application/octet-stream"
+        });
+
+        if (kind === "text") {
+          const pre = document.createElement("pre");
+          pre.textContent = await blob.text();
+          previewBody.replaceChildren(pre);
+          return;
+        }
+
+        activePreviewUrl = URL.createObjectURL(blob);
+        let preview;
+        if (kind === "image") {
+          preview = document.createElement("img");
+          preview.alt = item.name;
+          preview.src = activePreviewUrl;
+        } else if (kind === "pdf") {
+          preview = document.createElement("iframe");
+          preview.title = item.name;
+          preview.src = activePreviewUrl;
+        } else if (kind === "audio") {
+          preview = document.createElement("audio");
+          preview.controls = true;
+          preview.src = activePreviewUrl;
+        } else {
+          preview = document.createElement("video");
+          preview.controls = true;
+          preview.src = activePreviewUrl;
+        }
+        previewBody.replaceChildren(preview);
+      } catch (error) {
+        showError("ファイルのプレビューに失敗しました。", error);
+        showPreviewMessage(error.message || "ファイルを表示できませんでした。");
+      }
+    }
+
+    previewDialog.addEventListener("close", () => {
+      if (activePreviewUrl) {
+        URL.revokeObjectURL(activePreviewUrl);
+        activePreviewUrl = null;
+      }
+      previewBody.replaceChildren();
+    });
+
+    document.getElementById("closePreviewButton").addEventListener("click", () => {
+      previewDialog.close();
+    });
 
     function readFileAsBase64(file) {
       return new Promise((resolve, reject) => {
@@ -554,15 +1066,19 @@
         try {
           setStatus(`${file.name} をアップロード中...`);
           const contentBase64 = await readFileAsBase64(file);
-          await db.collection(itemsCollectionName).add({
+          const itemRef = db.collection(itemsCollectionName).doc();
+          const contentRef = db.collection(fileContentsCollectionName).doc(itemRef.id);
+          const batch = db.batch();
+          batch.set(itemRef, {
             name: file.name,
             type: "file",
             parentId: getCurrentLocation(),
             size: file.size,
             contentType: file.type || "application/octet-stream",
-            contentBase64,
             createdAt: firebase.firestore.FieldValue.serverTimestamp()
           });
+          batch.set(contentRef, { contentBase64 });
+          await batch.commit();
         } catch (error) {
           showError(`${file.name} を保存できませんでした。`, error);
         }
@@ -579,6 +1095,9 @@
         }
       }
 
+      if (item.type === "file") {
+        await db.collection(fileContentsCollectionName).doc(item.id).delete();
+      }
       await db.collection(itemsCollectionName).doc(item.id).delete();
     }
 
@@ -601,6 +1120,172 @@
       }
     }
 
+    async function renameSelectedItem() {
+      const items = currentItems.filter(item => selected.has(item.id));
+      if (items.length !== 1) {
+        alert("名前を変更する項目を1つ選択してください。");
+        return;
+      }
+
+      const item = items[0];
+      const input = prompt("新しい名前を入力してください", item.name);
+      if (input === null) return;
+
+      const name = input.trim();
+      if (!name) {
+        alert("名前を入力してください。");
+        return;
+      }
+      if (name === item.name) return;
+      if (currentItems.some(other => other.id !== item.id && other.name === name)) {
+        alert("同じ名前の項目があります。");
+        return;
+      }
+
+      try {
+        await db.collection(itemsCollectionName).doc(item.id).update({
+          name,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        setStatus("名前を変更しました。");
+      } catch (error) {
+        showError("名前を変更できませんでした。", error);
+      }
+    }
+
+    function getFolderPathLabel(folderId, foldersById) {
+      const names = [];
+      let currentId = folderId;
+      const visited = new Set();
+
+      while (currentId && foldersById.has(currentId) && !visited.has(currentId)) {
+        visited.add(currentId);
+        const folder = foldersById.get(currentId);
+        names.unshift(folder.name);
+        currentId = folder.parentId;
+      }
+
+      return ["ドキュメント", ...names].join(" › ");
+    }
+
+    async function openMoveDialog() {
+      const itemsToMove = currentItems.filter(item => selected.has(item.id));
+      if (itemsToMove.length === 0) {
+        alert("移動する項目を選択してください。");
+        return;
+      }
+
+      const foldersSnapshot = await db.collection(itemsCollectionName)
+        .where("type", "==", "folder")
+        .get();
+      const foldersById = new Map(
+        foldersSnapshot.docs.map(document => [
+          document.id,
+          { ...document.data(), id: document.id }
+        ])
+      );
+      const movingFolderIds = new Set(
+        itemsToMove.filter(item => item.type === "folder").map(item => item.id)
+      );
+
+      function isInsideMovingFolder(destinationId) {
+        let currentId = destinationId;
+        const visited = new Set();
+        while (currentId && foldersById.has(currentId) && !visited.has(currentId)) {
+          if (movingFolderIds.has(currentId)) return true;
+          visited.add(currentId);
+          currentId = foldersById.get(currentId).parentId;
+        }
+        return false;
+      }
+
+      moveDestination.replaceChildren();
+      const rootOption = document.createElement("option");
+      rootOption.value = "";
+      rootOption.textContent = "ドキュメント";
+      moveDestination.appendChild(rootOption);
+
+      const folders = [...foldersById.values()]
+        .filter(folder => !isInsideMovingFolder(folder.id))
+        .sort((left, right) =>
+          getFolderPathLabel(left.id, foldersById)
+            .localeCompare(getFolderPathLabel(right.id, foldersById), "ja")
+        );
+
+      folders.forEach(folder => {
+        const option = document.createElement("option");
+        option.value = folder.id;
+        option.textContent = getFolderPathLabel(folder.id, foldersById);
+        moveDestination.appendChild(option);
+      });
+
+      moveDestination.value = getCurrentLocation() || "";
+      moveDialog.showModal();
+    }
+
+    async function moveSelectedItems() {
+      const itemsToMove = currentItems.filter(item => selected.has(item.id));
+      if (itemsToMove.length === 0) {
+        moveDialog.close();
+        return;
+      }
+
+      const destinationId = moveDestination.value || null;
+      try {
+        const existingItems = await db.collection(itemsCollectionName)
+          .where("parentId", "==", destinationId)
+          .get();
+        const movingIds = new Set(itemsToMove.map(item => item.id));
+        const movingNames = new Set();
+
+        for (const item of itemsToMove) {
+          if (movingNames.has(item.name)) {
+            alert("移動する項目に同じ名前のものがあります。");
+            return;
+          }
+          movingNames.add(item.name);
+        }
+
+        const collision = existingItems.docs
+          .map(document => ({ ...document.data(), id: document.id }))
+          .find(item => !movingIds.has(item.id) && movingNames.has(item.name));
+        if (collision) {
+          alert(`移動先に「${collision.name}」が既にあります。`);
+          return;
+        }
+
+        const itemsToUpdate = itemsToMove.filter(item => item.parentId !== destinationId);
+        if (itemsToUpdate.length === 0) {
+          moveDialog.close();
+          return;
+        }
+
+        for (let start = 0; start < itemsToUpdate.length; start += 450) {
+          const batch = db.batch();
+          itemsToUpdate.slice(start, start + 450).forEach(item => {
+            batch.update(db.collection(itemsCollectionName).doc(item.id), {
+              parentId: destinationId,
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
+          });
+          await batch.commit();
+        }
+        moveDialog.close();
+        setStatus("項目を移動しました。");
+      } catch (error) {
+        showError("項目を移動できませんでした。", error);
+      }
+    }
+
+    document.getElementById("closeMoveButton").addEventListener("click", () => {
+      moveDialog.close();
+    });
+    document.getElementById("cancelMoveButton").addEventListener("click", () => {
+      moveDialog.close();
+    });
+    document.getElementById("confirmMoveButton")
+      .addEventListener("click", moveSelectedItems);
+
     document.querySelectorAll(".view-button").forEach(button => {
       button.addEventListener("click", () => {
         document.querySelectorAll(".view-button").forEach(node =>
@@ -617,6 +1302,14 @@
     document.getElementById("uploadButton").addEventListener("click", () => {
       fileInput.click();
     });
+    document.getElementById("renameButton")
+      .addEventListener("click", renameSelectedItem);
+    document.getElementById("moveButton")
+      .addEventListener("click", () => {
+        openMoveDialog().catch(error =>
+          showError("移動先を読み込めませんでした。", error)
+        );
+      });
     document.getElementById("deleteButton")
       .addEventListener("click", deleteSelectedItems);
     fileInput.addEventListener("change", async () => {
