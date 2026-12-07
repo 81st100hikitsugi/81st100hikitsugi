@@ -290,10 +290,9 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-storage-compat.js"></script>
   <script src="firebase-config.js"></script>
   <script>
-    const MAX_FILE_SIZE = 20 * 1024 * 1024;
+    const MAX_FILE_SIZE = 700 * 1024;
     const itemsCollectionName = "explorerItems";
     let currentPath = [];
     let viewMode = "grid";
@@ -301,7 +300,6 @@
     const selected = new Set();
     let unsubscribeFromItems = null;
     let db;
-    let storage;
 
     const content = document.getElementById("content");
     const breadcrumb = document.getElementById("breadcrumb");
@@ -427,19 +425,25 @@
             currentPath.push({ id: item.id, name: item.name });
             searchInput.value = "";
             watchCurrentFolder();
-          } else if (item.storagePath) {
-            const fileWindow = window.open("about:blank", "_blank");
-            if (!fileWindow) {
-              setStatus("ファイルを開くにはポップアップを許可してください。", true);
-              return;
-            }
-
+          } else if (item.contentBase64) {
             try {
-              const url = await storage.ref(item.storagePath).getDownloadURL();
-              fileWindow.location.href = url;
+              const binary = atob(item.contentBase64);
+              const bytes = new Uint8Array(binary.length);
+              for (let index = 0; index < binary.length; index += 1) {
+                bytes[index] = binary.charCodeAt(index);
+              }
+
+              const blob = new Blob([bytes], {
+                type: item.contentType || "application/octet-stream"
+              });
+              const url = URL.createObjectURL(blob);
+              const downloadLink = document.createElement("a");
+              downloadLink.href = url;
+              downloadLink.download = item.name;
+              downloadLink.click();
+              window.setTimeout(() => URL.revokeObjectURL(url), 1000);
             } catch (error) {
-              fileWindow.close();
-              showError("ファイルを開けませんでした。", error);
+              showError("ファイルを取り出せませんでした。", error);
             }
           }
         });
@@ -457,6 +461,30 @@
       if (size < 1024) return `${size} B`;
       if (size < 1024 * 1024) return `${Math.ceil(size / 1024)} KB`;
       return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    function readFileAsBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result !== "string") {
+            reject(new Error("ファイルを読み込めませんでした。"));
+            return;
+          }
+
+          const separatorIndex = reader.result.indexOf(",");
+          if (separatorIndex < 0) {
+            reject(new Error("ファイルデータの形式が正しくありません。"));
+            return;
+          }
+
+          resolve(reader.result.slice(separatorIndex + 1));
+        };
+        reader.onerror = () => {
+          reject(reader.error || new Error("ファイルを読み込めませんでした。"));
+        };
+        reader.readAsDataURL(file);
+      });
     }
 
     function watchCurrentFolder() {
@@ -511,7 +539,7 @@
     async function uploadFiles(files) {
       for (const file of files) {
         if (file.size > MAX_FILE_SIZE) {
-          setStatus(`${file.name}: 20 MBを超えるファイルはアップロードできません。`, true);
+          setStatus(`${file.name}: 700 KBを超えるファイルはアップロードできません。`, true);
           continue;
         }
 
@@ -520,32 +548,19 @@
           continue;
         }
 
-        const documentRef = db.collection(itemsCollectionName).doc();
-        const storagePath = `explorer/${documentRef.id}`;
-        let storageUploadCompleted = false;
-
         try {
           setStatus(`${file.name} をアップロード中...`);
-          await storage.ref(storagePath).put(file, {
-            contentType: file.type || "application/octet-stream"
-          });
-          storageUploadCompleted = true;
-          await documentRef.set({
+          const contentBase64 = await readFileAsBase64(file);
+          await db.collection(itemsCollectionName).add({
             name: file.name,
             type: "file",
             parentId: getCurrentLocation(),
             size: file.size,
-            storagePath,
+            contentType: file.type || "application/octet-stream",
+            contentBase64,
             createdAt: firebase.firestore.FieldValue.serverTimestamp()
           });
         } catch (error) {
-          if (storageUploadCompleted) {
-            try {
-              await storage.ref(storagePath).delete();
-            } catch (cleanupError) {
-              console.error("失敗したアップロードの後片付けに失敗しました。", cleanupError);
-            }
-          }
           showError(`${file.name} を保存できませんでした。`, error);
         }
       }
@@ -561,9 +576,6 @@
         }
       }
 
-      if (item.storagePath) {
-        await storage.ref(item.storagePath).delete();
-      }
       await db.collection(itemsCollectionName).doc(item.id).delete();
     }
 
@@ -621,7 +633,6 @@
       try {
         const app = firebase.initializeApp(config);
         db = app.firestore();
-        storage = app.storage();
         await app.auth().signInAnonymously();
 
         const seedRef = db.collection("explorerMeta").doc("initialFolders");

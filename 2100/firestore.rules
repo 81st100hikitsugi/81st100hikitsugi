@@ -18,8 +18,10 @@ service cloud.firestore {
           request.resource.data.type == 'folder'
           || (
             request.resource.data.size is int
-            && request.resource.data.size <= 20971520
-            && request.resource.data.storagePath is string
+            && request.resource.data.size <= 716800
+            && request.resource.data.contentType is string
+            && request.resource.data.contentBase64 is string
+            && request.resource.data.contentBase64.size() <= 1000000
           )
         );
     }
